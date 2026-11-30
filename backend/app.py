@@ -146,7 +146,7 @@ def new_listing():
             condition=data.get("condition", "used"),          # optional, used if missing
             image_paths=data.get("images", []),                # optional list of pic paths
         )
-        except (KeyError, ValueError, TypeError):                  # missing field or not a number
+    except (KeyError, ValueError, TypeError):                  # missing field or not a number
         return jsonify(error="Need title, price and category_id"), 400
     except db.psycopg.IntegrityError as e:               # broke a db rule like a bad condition word
         return jsonify(error=f"Invalid listing: {e}"), 400
