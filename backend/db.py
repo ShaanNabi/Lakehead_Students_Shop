@@ -433,6 +433,8 @@ def get_conversations_for_user(db, user_id):
         """
         SELECT c.id, c.listing_id, l.title AS listing_title,
                c.buyer_id, l.seller_id,
+               seller.first_name || ' ' || seller.last_name AS seller_name,
+               buyer.first_name || ' ' || buyer.last_name AS buyer_name,
                (
                    SELECT body
                    FROM messages m
@@ -442,6 +444,8 @@ def get_conversations_for_user(db, user_id):
                ) AS last_message
         FROM conversations c
         JOIN listings l ON l.id = c.listing_id
+        JOIN users seller ON seller.id = l.seller_id
+        JOIN users buyer ON buyer.id = c.buyer_id
         WHERE c.buyer_id = %s OR l.seller_id = %s
         ORDER BY c.created_at DESC
         """,
