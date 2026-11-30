@@ -5,27 +5,11 @@
 
 import os                                          # lets us read environment variables
 from functools import wraps                        # helper for making our own decorators
-from flask import Flask, jsonify, request, send_from_directory, session # flask pieces we need
-from dotenv import load_dotenv                     # reads the .env file so nobody has to type export commands
+from flask import Flask, jsonify, request, session # flask pieces we need
 import db                                          # our db.py file
 
-load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))   # loads SECRET_KEY and SUPABASE_DB_URL from the .env file in the project folder
-
-WEB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web"))     # make the flask app
-
-app = Flask(
-    __name__,
-    static_folder=WEB_DIR,
-    static_url_path="/static"
-)
-@app.route("/")
-def home():
-    return send_from_directory(WEB_DIR, "index.html")
-
-app.secret_key = os.environ.get("SECRET_KEY")                          # signs the login cookie, use a real random one when we go live
-
-if not app.secret_key:
-    raise RuntimeError("SECRET_KEY is missing. Run  python run.py  once and it sets up your .env file.")
+app = Flask(__name__)                                                  # make the flask app
+app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")   # signs the login cookie, use a real random one when we go live
 app.teardown_appcontext(db.close_db)                                   # close the db after every request
 
 
@@ -82,6 +66,24 @@ def login():
         return jsonify(error="Wrong email or password"), 401
     session["user_id"] = user["id"]                                                     # save who they are in the cookie
     return jsonify(user=to_dict(db.get_user(db.get_db(), user["id"])))                  # send back their info
+
+@app.post("/api/dev-login")
+def dev_login():
+    data = request.get_json(silent=True) or {}
+
+    email = data.get("email", "").strip()
+
+    if not email:
+        return jsonify(error="Email is required"), 400
+
+    user = db.get_user_by_email(db.get_db(), email)
+
+    if user is None:
+        return jsonify(error="No matching SQLite account found"), 404
+
+    session["user_id"] = user["id"]
+
+    return jsonify(success=True, user_id=user["id"])
 
 
 # log out
@@ -148,7 +150,7 @@ def new_listing():
         )
     except (KeyError, ValueError, TypeError):                  # missing field or not a number
         return jsonify(error="Need title, price and category_id"), 400
-    except db.psycopg.IntegrityError as e:               # broke a db rule like a bad condition word
+    except db.sqlite3.IntegrityError as e:                     # broke a db rule like a bad condition word
         return jsonify(error=f"Invalid listing: {e}"), 400
     return jsonify(id=listing_id), 201
 
@@ -232,7 +234,7 @@ def favorites():
 def add_favorite(listing_id):
     try:
         db.add_favorite(db.get_db(), session["user_id"], listing_id)
-    except db.psycopg.IntegrityError:                          # foreign key failed so the listing doesnt exist
+    except db.sqlite3.IntegrityError:                          # foreign key failed so the listing doesnt exist
         return jsonify(error="Listing not found"), 404
     return jsonify(ok=True)
 
@@ -297,7 +299,6 @@ def reply(convo_id):
 
 
 if __name__ == "__main__":                                     # only when you run this file directly
-    app.run(
-        port=int(os.environ.get("PORT", 5000)),                # run.py sets PORT when 5000 is already taken
-        debug=False,                                           # debug stays off
-    )
+    if not db.DB_PATH.exists():                                # no db file yet
+        print("No database yet, run: python backend/database/init_db.py")
+    app.run(debug=True)                                        # start the server, debug reloads when you save

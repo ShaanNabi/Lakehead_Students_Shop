@@ -681,8 +681,10 @@ public class main extends JFrame {  // JFrame is the window that pops up when we
 
         SwingUtilities.invokeLater( // makes it so that swing runs everything correctly
                 () -> {
-                    // BYPASS LOGIN: Launch the marketplace directly with a dummy user ID
-                    new main(1).setVisible(true);
+                    // login screen is skipped for now since it needs MySQL
+                    // this logs into flask as the demo user so posting, editing and messaging work
+                    int userID = ApiClient.loginToFlask("shaan.demo@lakeheadu.ca");
+                    new main(userID).setVisible(true);
                 }
         );
     }

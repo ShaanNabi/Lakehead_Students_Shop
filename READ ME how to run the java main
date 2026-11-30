@@ -1,45 +1,43 @@
 
 Lakehead Students Shop — How to Run
+
 Requirements:
 - Java JDK
 - Python
-- MySQL Server
-- Gson and MySQL Connector/J JAR files in the lib folder
+(no MySQL needed right now, the login screen is skipped and the app signs in as the demo user)
 
-make sure you have MYSQL and the loginsystem database is working: If it is not use this code:
-CREATE TABLE accounts (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    username VARCHAR(50) NOT NULL UNIQUE, email VARCHAR(254) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL
-); 
+Run every command from the main project folder.
 
-Step 1: Install Python needed stuff
-
-Open a terminal in the project folder and run:
+First time only: install Flask and build the database
 
 python -m pip install -r requirements.txt
+python backend/database/init_db.py
 
-Step 2: Start the Python Backend
+(init_db.py wipes and rebuilds your local database, so only run it again if you want a fresh start)
 
-In the first terminal, run this to start up the flask:
+Step 1: Start the Python backend (Terminal 1)
 
 python backend/app.py
 
-Keep this terminal running and open a new terminal.
+Keep this terminal open.
 
-Step 3: Compile Java
+Step 2: Compile Java (Terminal 2)
 
-Open another terminal in the project folder and run:
+javac -cp "lib/*" -d out src/*.java
 
-javac -cp ".;lib/*" -d . main.java AccountCreation/*.java
+Step 3: Run the app (Terminal 2)
 
-Step 4: Run the Application
+Windows:
+java -cp "out;lib/*" main
 
-java -cp ".;lib/*" main
+Mac or Linux:
+java -cp "out:lib/*" main
 
-The login screen should open. You can log in or create an account.
+The marketplace window opens.
 
-After successfully logging in, the marketplace will open.
+To stop: close the window, then press Ctrl + C in Terminal 1.
 
 Note:
-MySQL handles user accounts, while Python Flask and SQLite handle marketplace listings. Keep the Flask backend running while using the application.
+The data is stored in a SQLite file on your own computer (backend/lakehead_shop.db).
+Everyone has their own copy, so teammates do not see each other's new listings yet.
+Everyone gets the same demo listings from backend/database/seed.sql.
