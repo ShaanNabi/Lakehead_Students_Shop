@@ -558,4 +558,8 @@ public class main extends JFrame {
             this.seller = seller;
             this.description = description;
         }
-    }
+    }public static void main(String[] args) {
+    SwingUtilities.invokeLater(() -> {
+        new LoginScreen();
+    });
+}
