@@ -283,3 +283,4 @@ if __name__ == "__main__":                                     # only when you r
     if not db.DB_PATH.exists():                                # no db file yet
         print("No database yet, run: python backend/database/init_db.py")
     app.run(debug=True)                                        # start the server, debug reloads when you save
+s
