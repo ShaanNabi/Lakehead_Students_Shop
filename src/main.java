@@ -559,11 +559,3 @@ public class main extends JFrame {
             this.description = description;
         }
     }
-
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            int userID = ApiClient.loginToFlask("shaan.demo@lakeheadu.ca");
-            new main(userID).setVisible(true);
-        });
-    }
-}
