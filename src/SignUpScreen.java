@@ -25,6 +25,7 @@ public class SignUpScreen extends JFrame{
 	private JTextField emailField;
 	private JLabel messageLabel;
 	private JButton loginButton;
+    private JButton signUpButton;
 
 	public SignUpScreen() {
 
@@ -42,7 +43,7 @@ public class SignUpScreen extends JFrame{
 		//create a panel for the fields
 		JPanel formPanel = new JPanel(new GridLayout(4, 2, 10, 10));
 		//username field
-		JLabel usernameLabel = new JLabel("Username:");
+		JLabel usernameLabel = new JLabel("Name:");
 		usernameField = new JTextField();
 		formPanel.add(usernameLabel);
 		formPanel.add(usernameField);
@@ -69,7 +70,7 @@ public class SignUpScreen extends JFrame{
 		messageLabel = new JLabel(" ", SwingConstants.CENTER);
 		bottomPanel.add(messageLabel, BorderLayout.NORTH);
 		//add the buttons
-		JButton signUpButton = new JButton("Sign Up");
+		signUpButton = new JButton("Sign Up");
 		signUpButton.addActionListener(e -> checkInput());
 		bottomPanel.add(signUpButton, BorderLayout.CENTER);
 		//create a seperate panel for the button to send the user to the login screen if an account is already made
@@ -112,48 +113,31 @@ public class SignUpScreen extends JFrame{
         return;
 		}
 
-    String sql =
-        "INSERT INTO accounts (username, email, password_hash) VALUES (?, ?, ?)";
-
-    try {
-        //hash the password so if someone has access to the database they will be unable to see the users password
-        String passwordHash = PasswordHasher.hashPassword(password);
-
-        //connect to the SQL server to save the account information
-        try (Connection connection = DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, username);
-            statement.setString(2, email);
-            statement.setString(3, passwordHash);
-            statement.executeUpdate();
+        if (password.length() < 8) {
+            messageLabel.setText("Password must be at least 8 characters.");
+            return;
         }
-        messageLabel.setText("Account created successfully!");
-        messageLabel.setForeground(new Color(0, 130, 0));
-
-        //clear the fields after a user signs up
-        usernameField.setText("");
-        emailField.setText("");
-        passwordField.setText("");
-        confirmPasswordField.setText("");
-
-    } catch (SQLException e) {
-    	//prevent duplicate emails or usernames
-        if ("23000".equals(e.getSQLState())) {
-            messageLabel.setText("That username or email is already taken.");
-            messageLabel.setForeground(Color.RED);
-            //check for other errors
-        } else {
-            messageLabel.setText("Database error. Please try again.");
-            messageLabel.setForeground(Color.RED);
-            e.printStackTrace();
-        }
-
-        //check for any password errors
-    } catch (Exception e) {
-        messageLabel.setText("Could not process the password.");
-        messageLabel.setForeground(Color.RED);
-        e.printStackTrace();
-    }
+        signUpButton.setEnabled(false);
+        loginButton.setEnabled(false);
+        messageLabel.setText("Creating account...");
+        new SwingWorker<Integer, Void>() {
+            protected Integer doInBackground() throws Exception {
+                return ApiClient.register(username, email, password);
+            }
+            protected void done() {
+                signUpButton.setEnabled(true);
+                loginButton.setEnabled(true);
+                try {
+                    int id = get();
+                    new main(id).setVisible(true);
+                    dispose();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() == null ? ex : ex.getCause();
+                    messageLabel.setText(cause instanceof IllegalStateException ? cause.getMessage() : "Could not connect to server.");
+                    messageLabel.setForeground(Color.RED);
+                }
+            }
+        }.execute();
 }
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {

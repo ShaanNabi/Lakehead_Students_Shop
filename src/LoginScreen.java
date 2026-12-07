@@ -89,6 +89,7 @@ public class LoginScreen extends JFrame {
 
         // Disable button while logging in so they can't spam it
         loginButton.setEnabled(false);
+        signUpButton.setEnabled(false);
         messageLabel.setText("Logging in...");
 
         // Run the API call in the background so the UI doesn't freeze
@@ -96,12 +97,13 @@ public class LoginScreen extends JFrame {
             @Override
             protected Integer doInBackground() throws Exception {
                 // Calls your Python backend (ApiClient) using the email
-                return ApiClient.loginToFlask(email);
+                return ApiClient.loginToFlask(email, password);
             }
 
             @Override
             protected void done() {
                 loginButton.setEnabled(true);
+                signUpButton.setEnabled(true);
                 try {
                     int sqliteUserID = get();
 
@@ -116,7 +118,8 @@ public class LoginScreen extends JFrame {
                         passwordField.setText("");
                     }
                 } catch (Exception ex) {
-                    messageLabel.setText("Could not connect to the marketplace server.");
+                    Throwable cause = ex.getCause() == null ? ex : ex.getCause();
+                    messageLabel.setText(cause instanceof IllegalStateException ? cause.getMessage() : "Could not connect to the marketplace server.");
                     ex.printStackTrace();
                 }
             }

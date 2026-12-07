@@ -62,7 +62,7 @@ def check_password(password, stored):
 
 # finds which school an email belongs to, none if no match
 def find_university_for_email(db, email):
-    domain = email.rsplit("@", 1)[-1].lower()                       # grab everything after the @
+    domain = email.strip().rsplit("@", 1)[-1].lower()                       # grab everything after the @
     return db.execute(
         "SELECT * FROM universities WHERE email_domain = ?", (domain,)   # ? gets filled with domain safely
     ).fetchone()                                                    # one row or none

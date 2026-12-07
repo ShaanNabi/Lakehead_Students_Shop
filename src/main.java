@@ -261,7 +261,7 @@ public class main extends JFrame {
                     int idx = java.util.Arrays.asList(choices).indexOf(pick);
                     Convo c = convos.get(idx);
                     new MessageWindow(main.this, userID, c.listingId,
-                            "User " + c.id, c.listingTitle).setVisible(true);
+                            "Conversation " + c.id, c.listingTitle, c.id).setVisible(true);
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(main.this,
                             "Could not load inbox:\n" + ex.getMessage());

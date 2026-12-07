@@ -39,7 +39,13 @@ public class MessageWindow extends JDialog {
 
     public MessageWindow(JFrame parent, int currentUserId, int listingID,
                          String sellerName, String itemTitle) {
+        this(parent, currentUserId, listingID, sellerName, itemTitle, -1);
+    }
+
+    public MessageWindow(JFrame parent, int currentUserId, int listingID,
+                         String sellerName, String itemTitle, int conversationId) {
         super(parent, "Chat with " + sellerName + " about " + itemTitle, false);
+        this.conversationID = conversationId;
         this.currentUserId = currentUserId;
         this.listingID = listingID;
         this.sellerName = sellerName;
@@ -76,7 +82,19 @@ public class MessageWindow extends JDialog {
         messageField.addActionListener(e -> sendMessage());
 
         // On open: try to find an existing conversation for this listing and load it.
-        findExistingConversation();
+        sendButton.setEnabled(false);
+        if (conversationID > 0) {
+            sendButton.setEnabled(true);
+            loadHistory();
+        } else findExistingConversation();
+        javax.swing.Timer refresh = new javax.swing.Timer(3000, e -> {
+            if (isShowing() && sendButton.isEnabled()) loadHistory();
+        });
+        refresh.start();
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowClosed(java.awt.event.WindowEvent e) { refresh.stop(); }
+        });
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
     }
 
     // -----------------------------------------------------------------
@@ -107,6 +125,7 @@ public class MessageWindow extends JDialog {
             @Override protected void done() {
                 try {
                     int id = get();
+                    sendButton.setEnabled(true);
                     if (id > 0) {
                         conversationID = id;
                         loadHistory();
@@ -184,9 +203,8 @@ public class MessageWindow extends JDialog {
     // -----------------------------------------------------------------
     private void sendMessage() {
         String text = messageField.getText().trim();
-        if (text.isEmpty()) return;
+        if (text.isEmpty() || !sendButton.isEnabled()) return;
 
-        messageField.setText("");
         sendButton.setEnabled(false);
         statusLabel.setText("Sending...");
 
@@ -221,6 +239,7 @@ public class MessageWindow extends JDialog {
             @Override protected void done() {
                 try {
                     conversationID = get();
+                    if (messageField.getText().trim().equals(text)) messageField.setText("");
                     loadHistory();
                 } catch (Exception ex) {
                     statusLabel.setText("Send failed.");
