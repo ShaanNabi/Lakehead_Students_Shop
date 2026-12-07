@@ -1,89 +1,248 @@
-import com.google.gson.JsonObject; // allows us to acsess values by finding their keys
-import com.google.gson.JsonParser; // reads and understand the JSON text
-import javax.swing.*; // imports all GUI stuff we want buttons, interface etc.
-import java.awt.*; // helps with GUI fonts, colours and layout
-import java.net.URI; // we use it to tell java where the backend is
-import java.net.http.HttpRequest; // whats actually being sent from java
-import java.net.http.HttpResponse; // what flask responds with
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import javax.swing.*;
+import java.awt.*;
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
 
-// this is the window that pops up when you click message seller
+/**
+ * Chat window between the current user and the seller of a listing.
+ * Opened by main.java when the buyer clicks "Message Seller".
+ *
+ * Flow:
+ *   1. On open: GET /api/conversations -> look for an existing chat for this listing.
+ *      If found, reuse its id and load history.
+ *   2. First send: POST /api/listings/<listingId>/messages (creates convo + sends msg).
+ *   3. Later sends: POST /api/conversations/<convoId>/messages.
+ *   4. After every send: reload history so timestamps and order are correct.
+ */
 public class MessageWindow extends JDialog {
 
-    private final int listingID; // we need the listing id to start the conversation
-    private int conversationID = -1; // -1 means we haven't started the chat yet. once we send a message flask gives us the real id
-    
-    private final JTextArea chatArea = new JTextArea(); // where the messages show up
-    private final JTextField messageField = new JTextField(20); // where you type the message
-    private final JButton sendButton = new JButton("Send"); // button to send
+    private static final String BASE = "http://127.0.0.1:5000/api";
 
-    // Constructor: creates the chat window
-    public MessageWindow(JFrame parent, int listingID, String sellerName, String itemTitle) {
-        super(parent, "Chat with " + sellerName + " about " + itemTitle, false); // names the window
+    private final int currentUserId;   // who is logged in (the buyer)
+    private final int listingID;       // the listing this chat is about
+    private final String sellerName;
+    private final String itemTitle;
+
+    private int conversationID = -1;   // -1 = we haven't started the chat yet
+
+    private final JTextArea chatArea = new JTextArea();
+    private final JTextField messageField = new JTextField(20);
+    private final JButton sendButton = new JButton("Send");
+    private final JLabel statusLabel = new JLabel("Ready");
+
+    public MessageWindow(JFrame parent, int currentUserId, int listingID,
+                         String sellerName, String itemTitle) {
+        super(parent, "Chat with " + sellerName + " about " + itemTitle, false);
+        this.currentUserId = currentUserId;
         this.listingID = listingID;
+        this.sellerName = sellerName;
+        this.itemTitle = itemTitle;
 
-        setSize(400, 500); // size of the popup
-        setLocationRelativeTo(parent); // centres it
-        setLayout(new BorderLayout(10, 10)); // organizes the screen
+        setSize(440, 540);
+        setLocationRelativeTo(parent);
+        setLayout(new BorderLayout(10, 10));
 
-        // setting up the chat display
-        chatArea.setEditable(false); // users cant type in the history box
-        chatArea.setLineWrap(true); // moves to next line if text is too long
-        chatArea.setWrapStyleWord(true); // keeps whole words together
-        add(new JScrollPane(chatArea), BorderLayout.CENTER); // adds scrollbar and puts it in the middle
+        // Header
+        JLabel header = new JLabel(
+                "<html><b>" + itemTitle + "</b> &mdash; with " + sellerName + "</html>");
+        header.setBorder(BorderFactory.createEmptyBorder(8, 10, 4, 10));
+        add(header, BorderLayout.NORTH);
 
-        // setting up the bottom area where you type
-        JPanel bottomPanel = new JPanel(new BorderLayout(5, 5));
-        bottomPanel.add(messageField, BorderLayout.CENTER);
-        bottomPanel.add(sendButton, BorderLayout.EAST);
-        add(bottomPanel, BorderLayout.SOUTH);
+        // Chat history area
+        chatArea.setEditable(false);
+        chatArea.setLineWrap(true);
+        chatArea.setWrapStyleWord(true);
+        chatArea.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        add(new JScrollPane(chatArea), BorderLayout.CENTER);
 
-        // when you click send or press enter it sends the message
+        // Bottom: input + status
+        JPanel inputRow = new JPanel(new BorderLayout(5, 5));
+        inputRow.add(messageField, BorderLayout.CENTER);
+        inputRow.add(sendButton, BorderLayout.EAST);
+
+        JPanel bottom = new JPanel(new BorderLayout());
+        bottom.add(inputRow, BorderLayout.NORTH);
+        bottom.add(statusLabel, BorderLayout.SOUTH);
+        add(bottom, BorderLayout.SOUTH);
+
         sendButton.addActionListener(e -> sendMessage());
         messageField.addActionListener(e -> sendMessage());
-        
-        chatArea.setText("Send a message to start the conversation.\n"); // starting text
+
+        // On open: try to find an existing conversation for this listing and load it.
+        findExistingConversation();
     }
 
-    // sending the message to flask
+    // -----------------------------------------------------------------
+    // STEP 1: look through /api/conversations for one matching this listing
+    // -----------------------------------------------------------------
+    private void findExistingConversation() {
+        statusLabel.setText("Checking for existing chat...");
+        new SwingWorker<Integer, Void>() {
+            @Override protected Integer doInBackground() throws Exception {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(BASE + "/conversations"))
+                        .GET().build();
+                HttpResponse<String> res = ApiClient.client.send(req,
+                        HttpResponse.BodyHandlers.ofString());
+                if (res.statusCode() != 200) return -1;
+
+                JsonArray arr = JsonParser.parseString(res.body()).getAsJsonArray();
+                for (JsonElement el : arr) {
+                    JsonObject c = el.getAsJsonObject();
+                    if (c.get("listing_id").getAsInt() == listingID
+                            && c.get("buyer_id").getAsInt() == currentUserId) {
+                        return c.get("id").getAsInt();
+                    }
+                }
+                return -1;
+            }
+
+            @Override protected void done() {
+                try {
+                    int id = get();
+                    if (id > 0) {
+                        conversationID = id;
+                        loadHistory();
+                    } else {
+                        chatArea.setText("Send a message to start the conversation.\n");
+                        statusLabel.setText("New conversation.");
+                    }
+                } catch (Exception ex) {
+                    chatArea.setText("Send a message to start the conversation.\n");
+                    statusLabel.setText("Could not check for existing chat.");
+                }
+            }
+        }.execute();
+    }
+
+    // -----------------------------------------------------------------
+    // STEP 2: load history for the current conversation
+    // -----------------------------------------------------------------
+    private void loadHistory() {
+        if (conversationID < 0) return;
+        statusLabel.setText("Loading messages...");
+
+        new SwingWorker<List<Msg>, Void>() {
+            @Override protected List<Msg> doInBackground() throws Exception {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(BASE + "/conversations/"
+                                + conversationID + "/messages"))
+                        .GET().build();
+                HttpResponse<String> res = ApiClient.client.send(req,
+                        HttpResponse.BodyHandlers.ofString());
+                if (res.statusCode() != 200)
+                    throw new IllegalStateException("HTTP " + res.statusCode());
+
+                JsonArray arr = JsonParser.parseString(res.body()).getAsJsonArray();
+                List<Msg> out = new ArrayList<>();
+                for (JsonElement el : arr) {
+                    JsonObject m = el.getAsJsonObject();
+                    out.add(new Msg(
+                            m.get("sender_id").getAsInt(),
+                            m.has("sender_name") && !m.get("sender_name").isJsonNull()
+                                    ? m.get("sender_name").getAsString() : "User",
+                            m.get("body").getAsString(),
+                            m.has("sent_at") && !m.get("sent_at").isJsonNull()
+                                    ? m.get("sent_at").getAsString() : ""
+                    ));
+                }
+                return out;
+            }
+
+            @Override protected void done() {
+                try {
+                    List<Msg> msgs = get();
+                    chatArea.setText("");
+                    if (msgs.isEmpty()) {
+                        chatArea.append("(No messages yet)\n");
+                    } else {
+                        for (Msg m : msgs) {
+                            String who = (m.senderId == currentUserId) ? "You" : m.senderName;
+                            chatArea.append(who + "  [" + m.sentAt + "]\n");
+                            chatArea.append("  " + m.body + "\n\n");
+                        }
+                    }
+                    chatArea.setCaretPosition(chatArea.getDocument().getLength());
+                    statusLabel.setText(msgs.size() + " message(s).");
+                } catch (Exception ex) {
+                    statusLabel.setText("Could not load messages.");
+                }
+            }
+        }.execute();
+    }
+
+    // -----------------------------------------------------------------
+    // STEP 3: send. Uses /listings/.../messages first time,
+    //         /conversations/.../messages after that.
+    // -----------------------------------------------------------------
     private void sendMessage() {
-        String text = messageField.getText().trim(); // get what they typed and remove extra spaces
-        if (text.isEmpty()) return; // if its empty do nothing
+        String text = messageField.getText().trim();
+        if (text.isEmpty()) return;
 
-        messageField.setText(""); // wipe the text box
-        chatArea.append("You: " + text + "\n\n"); // show it on our screen instantly
-        
-        // doing this in the background so the window doesnt freeze
-        new SwingWorker<Void, Void>() {
-            @Override
-            protected Void doInBackground() throws Exception {
+        messageField.setText("");
+        sendButton.setEnabled(false);
+        statusLabel.setText("Sending...");
+
+        final int convoAtStart = conversationID;
+
+        new SwingWorker<Integer, Void>() {
+            @Override protected Integer doInBackground() throws Exception {
                 JsonObject data = new JsonObject();
-                data.addProperty("body", text); // flask expects the key to be "body"
+                data.addProperty("body", text);
 
-                // if we dont have a conversation yet we use the listing url. if we do we use the conversation url
-                String url = (conversationID == -1) 
-                        ? "http://127.0.0.1:5000/api/listings/" + listingID + "/messages"
-                        : "http://127.0.0.1:5000/api/conversations/" + conversationID + "/messages";
+                String url = (convoAtStart < 0)
+                        ? BASE + "/listings/" + listingID + "/messages"
+                        : BASE + "/conversations/" + convoAtStart + "/messages";
 
-                // building the message to send to flask
-                HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(data.toString()))
                         .build();
 
-                // sending it and getting the response
-                HttpResponse<String> response = ApiClient.client.send(request, HttpResponse.BodyHandlers.ofString());
-                
-                // if flask says it worked and it was our first message
-                if (response.statusCode() == 201 && conversationID == -1) {
-                    // flask sends back the new conversation id so we save it for next time
-                    JsonObject res = JsonParser.parseString(response.body()).getAsJsonObject();
-                    conversationID = res.get("conversation_id").getAsInt();
-                } else if (response.statusCode() == 400) {
-                    // if the user tried to message themselves or it failed, show the error
-                    SwingUtilities.invokeLater(() -> chatArea.append("System Error: " + response.body() + "\n"));
+                HttpResponse<String> res = ApiClient.client.send(req,
+                        HttpResponse.BodyHandlers.ofString());
+                if (res.statusCode() != 201)
+                    throw new IllegalStateException("HTTP " + res.statusCode()
+                            + ": " + res.body());
+
+                JsonObject out = JsonParser.parseString(res.body()).getAsJsonObject();
+                if (convoAtStart < 0)
+                    return out.get("conversation_id").getAsInt();
+                return convoAtStart;
+            }
+
+            @Override protected void done() {
+                try {
+                    conversationID = get();
+                    loadHistory();
+                } catch (Exception ex) {
+                    statusLabel.setText("Send failed.");
+                    JOptionPane.showMessageDialog(MessageWindow.this,
+                            "Could not send:\n" + ex.getMessage(),
+                            "Error", JOptionPane.ERROR_MESSAGE);
+                } finally {
+                    sendButton.setEnabled(true);
                 }
-                return null;
             }
         }.execute();
+    }
+
+    // DTO for history worker
+    private static class Msg {
+        final int senderId;
+        final String senderName, body, sentAt;
+        Msg(int senderId, String senderName, String body, String sentAt) {
+            this.senderId = senderId;
+            this.senderName = senderName;
+            this.body = body;
+            this.sentAt = sentAt;
+        }
     }
 }
