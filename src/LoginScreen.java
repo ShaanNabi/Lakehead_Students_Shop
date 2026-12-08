@@ -1,3 +1,4 @@
+import java.awt.Color;
 import java.awt.GridLayout;
 import java.awt.BorderLayout;
 import java.awt.Font;
@@ -32,6 +33,12 @@ public class LoginScreen extends JFrame {
         // place the login text at the top of the screen
         JLabel titleLabel = new JLabel("Login", SwingConstants.CENTER);
         titleLabel.setFont(new Font("Arial", Font.BOLD, 22));
+        titleLabel.setOpaque(true);
+        titleLabel.setBackground(new Color(0x2457A7));
+        titleLabel.setForeground(Color.WHITE);
+        titleLabel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 5, 0, new Color(0xFFD263)),
+                BorderFactory.createEmptyBorder(13, 10, 13, 10)));
         panel.add(titleLabel, BorderLayout.NORTH);
 
         // create the email and password fields
@@ -59,6 +66,7 @@ public class LoginScreen extends JFrame {
 
         // create the login and sign up buttons
         loginButton = new JButton("Login");
+        getRootPane().setDefaultButton(loginButton);
         loginButton.addActionListener(e -> checkInput());
         buttonsPanel.add(loginButton, BorderLayout.EAST);
 

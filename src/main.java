@@ -1,3 +1,4 @@
+import com.formdev.flatlaf.FlatLightLaf;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -560,6 +561,20 @@ public class main extends JFrame {
             this.description = description;
         }
     }public static void main(String[] args) {
+    FlatLightLaf.setup();
+    UIManager.put("Component.accentColor", new Color(0x2457A7));
+    UIManager.put("Component.focusColor", new Color(0x2457A7));
+    UIManager.put("Component.focusedBorderColor", new Color(0x2457A7));
+    UIManager.put("Button.default.background", new Color(0x2457A7));
+    UIManager.put("Button.default.foreground", Color.WHITE);
+    UIManager.put("Button.default.hoverBackground", new Color(0x1D488D));
+    UIManager.put("Button.default.pressedBackground", new Color(0x173C77));
+    UIManager.put("Button.background", new Color(0xFFE08A));
+    UIManager.put("Button.foreground", new Color(0x173C77));
+    UIManager.put("Button.hoverBackground", new Color(0xFFD263));
+    UIManager.put("Button.pressedBackground", new Color(0xF4BE3D));
+    UIManager.put("Table.selectionBackground", new Color(0x2457A7));
+    UIManager.put("Table.selectionForeground", Color.WHITE);
     SwingUtilities.invokeLater(() -> {
         new LoginScreen();
     });
