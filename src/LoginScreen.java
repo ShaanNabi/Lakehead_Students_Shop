@@ -36,17 +36,17 @@ public class LoginScreen extends JFrame {
 
         // create the email and password fields
         JPanel formPanel = new JPanel(new GridLayout(2, 2, 10, 10));
-        
+
         JLabel emailLabel = new JLabel("Email:");
         emailField = new JTextField();
         formPanel.add(emailLabel);
         formPanel.add(emailField);
-        
+
         JLabel passwordLabel = new JLabel("Password:");
         passwordField = new JPasswordField();
         formPanel.add(passwordLabel);
         formPanel.add(passwordField);
-        
+
         panel.add(formPanel, BorderLayout.CENTER);
 
         // add the message informing the user if the login was successful or not
@@ -56,12 +56,12 @@ public class LoginScreen extends JFrame {
 
         // panel for the buttons
         JPanel buttonsPanel = new JPanel(new BorderLayout());
-        
+
         // create the login and sign up buttons
         loginButton = new JButton("Login");
         loginButton.addActionListener(e -> checkInput());
         buttonsPanel.add(loginButton, BorderLayout.EAST);
-        
+
         signUpButton = new JButton("Create an account");
         // check if the users clicks it and send them to the sign up screen
         signUpButton.addActionListener(e -> {
@@ -69,7 +69,7 @@ public class LoginScreen extends JFrame {
             dispose();
         });
         buttonsPanel.add(signUpButton, BorderLayout.WEST);
-        
+
         bottomPanel.add(buttonsPanel, BorderLayout.SOUTH);
         panel.add(bottomPanel, BorderLayout.SOUTH);
 
@@ -97,7 +97,7 @@ public class LoginScreen extends JFrame {
             @Override
             protected Integer doInBackground() throws Exception {
                 // Calls your Python backend (ApiClient) using the email
-                return ApiClient.loginToFlask(email, password);
+                return ApiClient.login(email, password);
             }
 
             @Override

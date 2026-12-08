@@ -5,11 +5,24 @@
 
 import os                                          # lets us read environment variables
 from functools import wraps                        # helper for making our own decorators
-from flask import Flask, jsonify, request, session # flask pieces we need
+from flask import Flask, jsonify, request, send_from_directory, session # flask pieces we need
 import db                                          # our db.py file
 
-app = Flask(__name__)                                                  # make the flask app
-app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")   # signs the login cookie, use a real random one when we go live
+WEB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web"))     # make the flask app
+
+app = Flask(
+    __name__,
+    static_folder=WEB_DIR,
+    static_url_path="/static"
+)
+@app.route("/")
+def home():
+    return send_from_directory(WEB_DIR, "index.html")
+
+app.secret_key = os.environ.get("SECRET_KEY")                          # signs the login cookie, use a real random one when we go live
+
+if not app.secret_key:
+    raise RuntimeError("SECRET_KEY environment variable is missing.")
 app.teardown_appcontext(db.close_db)                                   # close the db after every request
 
 
@@ -38,23 +51,29 @@ def login_required(view):
 # auth
 
 # sign up
+
 @app.post("/api/register")
 def register():
-    data = request.get_json(silent=True) or {}                         # read the json body, empty dict if there isnt one
-    required = ["email", "password", "first_name", "last_name"]        # fields we need
-    if not all(data.get(f) for f in required):                         # any of them missing or blank
-        return jsonify(error=f"Required fields: {', '.join(required)}"), 400   # 400 means bad request
-    if len(data["password"]) < 8:                                      # password too short
+    data = request.get_json(silent=True) or {}
+    username = data.get("username", "").strip()
+    email = data.get("email", "").strip()
+    password = data.get("password", "")
+    if not username or not email or not password:
+        return jsonify(error="Username, email and password are required"), 400
+    if len(password) < 8:
         return jsonify(error="Password must be at least 8 characters"), 400
-
     try:
-        user_id = db.create_user(db.get_db(), data["email"], data["password"],   # try making the account
-                                 data["first_name"], data["last_name"])
-    except ValueError as e:                                            # bad domain or email taken
+        user_id = db.create_user(
+            db.get_db(),
+            username,
+            email,
+            password
+        )
+    except ValueError as e:
         return jsonify(error=str(e)), 400
+    session["user_id"] = user_id
+    return jsonify(user=to_dict(db.get_user(db.get_db(), user_id))), 201
 
-    session["user_id"] = user_id                                       # log them in right away
-    return jsonify(user=to_dict(db.get_user(db.get_db(), user_id))), 201   # 201 means created
 
 
 # log in
@@ -66,6 +85,7 @@ def login():
         return jsonify(error="Wrong email or password"), 401
     session["user_id"] = user["id"]                                                     # save who they are in the cookie
     return jsonify(user=to_dict(db.get_user(db.get_db(), user["id"])))                  # send back their info
+
 
 # log out
 @app.post("/api/logout")
@@ -97,6 +117,7 @@ def listings():
         query=request.args.get("q"),                           # the ?q= part
         category_id=request.args.get("category", type=int),    # the ?category= part as a number
     )
+    print("DEBUG LISTINGS:", [dict(row) for row in rows])
     return jsonify([public_listing(r) for r in rows])
 
 
@@ -131,7 +152,7 @@ def new_listing():
         )
     except (KeyError, ValueError, TypeError):                  # missing field or not a number
         return jsonify(error="Need title, price and category_id"), 400
-    except db.sqlite3.IntegrityError as e:                     # broke a db rule like a bad condition word
+    except db.psycopg.IntegrityError as e:
         return jsonify(error=f"Invalid listing: {e}"), 400
     return jsonify(id=listing_id), 201
 
@@ -215,7 +236,7 @@ def favorites():
 def add_favorite(listing_id):
     try:
         db.add_favorite(db.get_db(), session["user_id"], listing_id)
-    except db.sqlite3.IntegrityError:                          # foreign key failed so the listing doesnt exist
+    except db.psycopg.IntegrityError:                          # foreign key failed so the listing doesnt exist
         return jsonify(error="Listing not found"), 404
     return jsonify(ok=True)
 
@@ -280,7 +301,4 @@ def reply(convo_id):
 
 
 if __name__ == "__main__":                                     # only when you run this file directly
-    if not db.DB_PATH.exists():                                # no db file yet
-        print("No database yet, run: python backend/database/init_db.py")
-    app.run(debug=True)                                        # start the server, debug reloads when you save
-s
+   app.run(debug=False)                                       # start the server, debug reloads when you save

@@ -20,3 +20,4 @@ Thumbs.db
 
 # Java compiled files (javac rebuilds these)
 *.class
+.env
