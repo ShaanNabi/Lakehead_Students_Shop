@@ -1,43 +1,21 @@
+Lakehead Students Shop - How to Run
 
-Lakehead Students Shop — How to Run
+Use JDK 17 or newer and run these commands from the project folder.
 
-Requirements:
-- Java JDK
-- Python
-(no MySQL needed right now, the login screen is skipped and the app signs in as the demo user)
+Build:
+javac -encoding UTF-8 -cp "lib/*" -d out src/*.java
 
-Run every command from the main project folder.
-
-First time only: install Flask and build the database
-
-python -m pip install -r requirements.txt
-python backend/database/init_db.py
-
-(init_db.py wipes and rebuilds your local database, so only run it again if you want a fresh start)
-
-Step 1: Start the Python backend (Terminal 1)
-
-python backend/app.py
-
-Keep this terminal open.
-
-Step 2: Compile Java (Terminal 2)
-
-javac -cp "lib/*" -d out src/*.java
-
-Step 3: Run the app (Terminal 2)
-
-Windows:
+Run on Windows:
 java -cp "out;lib/*" main
 
-Mac or Linux:
+Run on macOS or Linux:
 java -cp "out:lib/*" main
 
-The marketplace window opens.
+The app opens at login. Use your existing account or register with an eligible
+university email address. The desktop app connects to the hosted Render API,
+which stores accounts, listings, and messages in Supabase. Desktop users do
+not need to run Flask, initialize SQLite, or configure database credentials.
 
-To stop: close the window, then press Ctrl + C in Terminal 1.
-
-Note:
-The data is stored in a SQLite file on your own computer (backend/lakehead_shop.db).
-Everyone has their own copy, so teammates do not see each other's new listings yet.
-Everyone gets the same demo listings from backend/database/seed.sql.
+For local backend development, configure SECRET_KEY and SUPABASE_DB_URL in
+the backend environment and run python backend/app.py. To point the desktop
+app at that server, add -Dshop.api.base=http://127.0.0.1:5000/api before -cp.

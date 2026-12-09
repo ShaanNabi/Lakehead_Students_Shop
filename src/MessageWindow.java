@@ -1,12 +1,8 @@
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import javax.swing.*;
 import java.awt.*;
-import java.net.URI;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,14 +19,12 @@ import java.util.List;
  */
 public class MessageWindow extends JDialog {
 
-    private static final String BASE = "http://127.0.0.1:5000/api";
-
     private final int currentUserId;   // who is logged in (the buyer)
     private final int listingID;       // the listing this chat is about
-    private final String sellerName;
-    private final String itemTitle;
 
     private int conversationID = -1;   // -1 = we haven't started the chat yet
+
+    private boolean loadingHistory;
 
     private final JTextArea chatArea = new JTextArea();
     private final JTextField messageField = new JTextField(20);
@@ -48,16 +42,14 @@ public class MessageWindow extends JDialog {
         this.conversationID = conversationId;
         this.currentUserId = currentUserId;
         this.listingID = listingID;
-        this.sellerName = sellerName;
-        this.itemTitle = itemTitle;
 
         setSize(440, 540);
         setLocationRelativeTo(parent);
         setLayout(new BorderLayout(10, 10));
 
         // Header
-        JLabel header = new JLabel(
-                "<html><b>" + itemTitle + "</b> &mdash; with " + sellerName + "</html>");
+        JLabel header = new JLabel(itemTitle + " - " + sellerName);
+        header.putClientProperty("html.disable", true);
         header.setBorder(BorderFactory.createEmptyBorder(8, 10, 4, 10));
         add(header, BorderLayout.NORTH);
 
@@ -104,14 +96,7 @@ public class MessageWindow extends JDialog {
         statusLabel.setText("Checking for existing chat...");
         new SwingWorker<Integer, Void>() {
             @Override protected Integer doInBackground() throws Exception {
-                HttpRequest req = HttpRequest.newBuilder()
-                        .uri(URI.create(BASE + "/conversations"))
-                        .GET().build();
-                HttpResponse<String> res = ApiClient.client.send(req,
-                        HttpResponse.BodyHandlers.ofString());
-                if (res.statusCode() != 200) return -1;
-
-                JsonArray arr = JsonParser.parseString(res.body()).getAsJsonArray();
+                JsonArray arr = ApiClient.get("/conversations").getAsJsonArray();
                 for (JsonElement el : arr) {
                     JsonObject c = el.getAsJsonObject();
                     if (c.get("listing_id").getAsInt() == listingID
@@ -134,8 +119,8 @@ public class MessageWindow extends JDialog {
                         statusLabel.setText("New conversation.");
                     }
                 } catch (Exception ex) {
-                    chatArea.setText("Send a message to start the conversation.\n");
-                    statusLabel.setText("Could not check for existing chat.");
+                    statusLabel.setText(ApiClient.errorMessage(ex));
+                    sendButton.setEnabled(true);
                 }
             }
         }.execute();
@@ -145,21 +130,14 @@ public class MessageWindow extends JDialog {
     // STEP 2: load history for the current conversation
     // -----------------------------------------------------------------
     private void loadHistory() {
-        if (conversationID < 0) return;
-        statusLabel.setText("Loading messages...");
+        if (conversationID < 0 || loadingHistory) return;
+        loadingHistory = true;
+        int conversationId = conversationID;
 
         new SwingWorker<List<Msg>, Void>() {
             @Override protected List<Msg> doInBackground() throws Exception {
-                HttpRequest req = HttpRequest.newBuilder()
-                        .uri(URI.create(BASE + "/conversations/"
-                                + conversationID + "/messages"))
-                        .GET().build();
-                HttpResponse<String> res = ApiClient.client.send(req,
-                        HttpResponse.BodyHandlers.ofString());
-                if (res.statusCode() != 200)
-                    throw new IllegalStateException("HTTP " + res.statusCode());
-
-                JsonArray arr = JsonParser.parseString(res.body()).getAsJsonArray();
+                JsonArray arr = ApiClient.get("/conversations/" + conversationId + "/messages")
+                        .getAsJsonArray();
                 List<Msg> out = new ArrayList<>();
                 for (JsonElement el : arr) {
                     JsonObject m = el.getAsJsonObject();
@@ -189,9 +167,11 @@ public class MessageWindow extends JDialog {
                         }
                     }
                     chatArea.setCaretPosition(chatArea.getDocument().getLength());
-                    statusLabel.setText(msgs.size() + " message(s).");
+                    if (sendButton.isEnabled()) statusLabel.setText(msgs.size() + " message(s).");
                 } catch (Exception ex) {
-                    statusLabel.setText("Could not load messages.");
+                    if (sendButton.isEnabled()) statusLabel.setText(ApiClient.errorMessage(ex));
+                } finally {
+                    loadingHistory = false;
                 }
             }
         }.execute();
@@ -215,22 +195,10 @@ public class MessageWindow extends JDialog {
                 JsonObject data = new JsonObject();
                 data.addProperty("body", text);
 
-                String url = (convoAtStart < 0)
-                        ? BASE + "/listings/" + listingID + "/messages"
-                        : BASE + "/conversations/" + convoAtStart + "/messages";
-
-                HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(data.toString()))
-                        .build();
-
-                HttpResponse<String> res = ApiClient.client.send(req,
-                        HttpResponse.BodyHandlers.ofString());
-                if (res.statusCode() != 201)
-                    throw new IllegalStateException("HTTP " + res.statusCode()
-                            + ": " + res.body());
-
-                JsonObject out = JsonParser.parseString(res.body()).getAsJsonObject();
+                String path = convoAtStart < 0
+                        ? "/listings/" + listingID + "/messages"
+                        : "/conversations/" + convoAtStart + "/messages";
+                JsonObject out = ApiClient.request("POST", path, data, 201).getAsJsonObject();
                 if (convoAtStart < 0)
                     return out.get("conversation_id").getAsInt();
                 return convoAtStart;
@@ -244,7 +212,7 @@ public class MessageWindow extends JDialog {
                 } catch (Exception ex) {
                     statusLabel.setText("Send failed.");
                     JOptionPane.showMessageDialog(MessageWindow.this,
-                            "Could not send:\n" + ex.getMessage(),
+                            "Could not send:\n" + ApiClient.errorMessage(ex),
                             "Error", JOptionPane.ERROR_MESSAGE);
                 } finally {
                     sendButton.setEnabled(true);

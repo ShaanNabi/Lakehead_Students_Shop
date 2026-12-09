@@ -113,22 +113,12 @@ public class LoginScreen extends JFrame {
                 loginButton.setEnabled(true);
                 signUpButton.setEnabled(true);
                 try {
-                    int sqliteUserID = get();
-
-                    if (sqliteUserID != -1) {
-                        messageLabel.setText("Login successful!");
-                        // Open the marketplace with the logged-in user's ID
-                        main marketplace = new main(sqliteUserID);
-                        marketplace.setVisible(true);
-                        dispose(); // Close the login window
-                    } else {
-                        messageLabel.setText("Invalid email or account not found.");
-                        passwordField.setText("");
-                    }
+                    int userId = get();
+                    new main(userId).setVisible(true);
+                    dispose();
                 } catch (Exception ex) {
-                    Throwable cause = ex.getCause() == null ? ex : ex.getCause();
-                    messageLabel.setText(cause instanceof IllegalStateException ? cause.getMessage() : "Could not connect to the marketplace server.");
-                    ex.printStackTrace();
+                    messageLabel.setText(ApiClient.errorMessage(ex));
+                    passwordField.setText("");
                 }
             }
         }.execute();

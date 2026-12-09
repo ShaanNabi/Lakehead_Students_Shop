@@ -2,30 +2,20 @@ import com.formdev.flatlaf.FlatLightLaf;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import com.google.gson.Gson;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.net.URI;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 public class main extends JFrame {
-
-    private static final String API_URL =
-            "https://lakehead-students-shop.onrender.com/api/listings";
-    private static final String API_BASE =
-            "https://lakehead-students-shop.onrender.com/api";
 
     private final JTextField searchField = new JTextField(22);
     private final JButton searchButton = new JButton("Search");
@@ -45,6 +35,9 @@ public class main extends JFrame {
 
     private final JTable table = new JTable(tableModel);
     private List<Listing> displayedListings = new ArrayList<>();
+    private int listingRequest;
+    private boolean loadingCategories;
+    private boolean deletingListing;
 
     public main(int userID) {
         super("Lakehead Students Shop");
@@ -82,7 +75,7 @@ public class main extends JFrame {
             searchField.setText("");
             loadListings();
         });
-        createListingButton.addActionListener(e -> createListing());
+        createListingButton.addActionListener(e -> openListingForm(null));
         inboxButton.addActionListener(e -> openInbox());
 
         table.addMouseListener(new MouseAdapter() {
@@ -101,7 +94,8 @@ public class main extends JFrame {
     }
 
     private void loadListings() {
-        final String searchText = searchField.getText().trim();
+        int requestId = ++listingRequest;
+        String searchText = searchField.getText().trim();
         searchButton.setEnabled(false);
         refreshButton.setEnabled(false);
         statusLabel.setText("Loading listings...");
@@ -109,33 +103,14 @@ public class main extends JFrame {
         new SwingWorker<List<Listing>, Void>() {
             @Override
             protected List<Listing> doInBackground() throws Exception {
-                String url = API_URL;
-                if (!searchText.isEmpty()) {
-                    url += "?q=" + URLEncoder.encode(searchText, StandardCharsets.UTF_8);
-                }
-
-                HttpClient client = HttpClient.newBuilder()
-                        .connectTimeout(Duration.ofSeconds(4))
-                        .build();
-
-                HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                        .timeout(Duration.ofSeconds(10))
-                        .GET()
-                        .build();
-
-                HttpResponse<String> response = client.send(
-                        request, HttpResponse.BodyHandlers.ofString());
-
-                if (response.statusCode() != 200) {
-                    throw new IllegalStateException(
-                            "Server returned HTTP " + response.statusCode());
-                }
-
-                return parseListings(response.body());
+                String path = searchText.isEmpty() ? "/listings"
+                        : "/listings?q=" + URLEncoder.encode(searchText, StandardCharsets.UTF_8);
+                return parseListings(ApiClient.get(path));
             }
 
             @Override
             protected void done() {
+                if (requestId != listingRequest) return;
                 searchButton.setEnabled(true);
                 refreshButton.setEnabled(true);
                 try {
@@ -157,14 +132,9 @@ public class main extends JFrame {
                                     " listing(s) found. Double-click for details.");
 
                 } catch (Exception ex) {
-                    statusLabel.setText(
-                            "Could not load listings. Is the Flask server running?");
-                    JOptionPane.showMessageDialog(main.this,
-                            "Unable to contact the backend.\n\n" +
-                                    ex.getMessage() +
-                                    "\n\nStart Flask from the project's backend folder.",
-                            "Connection problem",
-                            JOptionPane.ERROR_MESSAGE);
+                    statusLabel.setText("Could not load listings.");
+                    JOptionPane.showMessageDialog(main.this, ApiClient.errorMessage(ex),
+                            "Could not load listings", JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();
@@ -186,30 +156,35 @@ public class main extends JFrame {
         details.setWrapStyleWord(true);
         details.setBackground(UIManager.getColor("Panel.background"));
 
-        Object[] options;
-        int choice;
+        JButton closeButton = new JButton("Close");
+        closeButton.putClientProperty("FlatLaf.style",
+                "background: #2457A7; foreground: #FFFFFF; "
+                + "focusedBackground: #2457A7; focusedForeground: #FFFFFF; "
+                + "hoverBackground: #1D488D; pressedBackground: #173C77; "
+                + "default.background: #2457A7; default.foreground: #FFFFFF; "
+                + "default.focusedBackground: #2457A7; default.focusedForeground: #FFFFFF; "
+                + "default.hoverBackground: #1D488D; default.pressedBackground: #173C77");
+        Object[] options = isOwner
+                ? new Object[]{closeButton, "Edit Listing", "Delete Listing"}
+                : new Object[]{closeButton, "Message Seller"};
+        JOptionPane pane = new JOptionPane(details, JOptionPane.INFORMATION_MESSAGE,
+                isOwner ? JOptionPane.YES_NO_CANCEL_OPTION : JOptionPane.YES_NO_OPTION,
+                null, options, closeButton);
+        closeButton.addActionListener(event -> pane.setValue(closeButton));
 
-        if (isOwner) {
-            options = new Object[]{"Close", "Edit Listing", "Delete Listing"};
-            choice = JOptionPane.showOptionDialog(
-                    this, details, "Listing details",
-                    JOptionPane.YES_NO_CANCEL_OPTION,
-                    JOptionPane.INFORMATION_MESSAGE,
-                    null, options, options[0]);
-            if (choice == 1) editListing(item);
-            else if (choice == 2) deleteListing(item.id);
-        } else {
-            options = new Object[]{"Close", "Message Seller"};
-            choice = JOptionPane.showOptionDialog(
-                    this, details, "Listing details",
-                    JOptionPane.YES_NO_OPTION,
-                    JOptionPane.INFORMATION_MESSAGE,
-                    null, options, options[0]);
-            if (choice == 1) {
-                MessageWindow chat = new MessageWindow(this, userID, item.id,
-                        item.seller, item.title);
-                chat.setVisible(true);
-            }
+        JDialog dialog = pane.createDialog(this, "Listing details");
+        dialog.getRootPane().setDefaultButton(closeButton);
+        dialog.setVisible(true);
+        dialog.dispose();
+
+        Object choice = pane.getValue();
+        if ("Edit Listing".equals(choice)) {
+            openListingForm(item);
+        } else if ("Delete Listing".equals(choice)) {
+            deleteListing(item.id);
+        } else if ("Message Seller".equals(choice)) {
+            MessageWindow chat = new MessageWindow(this, userID, item.id, item.seller, item.title);
+            chat.setVisible(true);
         }
     }
 
@@ -217,15 +192,7 @@ public class main extends JFrame {
     private void openInbox() {
         new SwingWorker<List<Convo>, Void>() {
             @Override protected List<Convo> doInBackground() throws Exception {
-                HttpRequest req = HttpRequest.newBuilder()
-                        .uri(URI.create(API_BASE + "/conversations"))
-                        .GET().build();
-                HttpResponse<String> res = ApiClient.client.send(req,
-                        HttpResponse.BodyHandlers.ofString());
-                if (res.statusCode() != 200)
-                    throw new IllegalStateException("HTTP " + res.statusCode());
-
-                JsonArray arr = JsonParser.parseString(res.body()).getAsJsonArray();
+                JsonArray arr = ApiClient.get("/conversations").getAsJsonArray();
                 List<Convo> out = new ArrayList<>();
                 for (JsonElement el : arr) {
                     JsonObject c = el.getAsJsonObject();
@@ -247,91 +214,184 @@ public class main extends JFrame {
                         JOptionPane.showMessageDialog(main.this, "No conversations yet.");
                         return;
                     }
-                    String[] choices = new String[convos.size()];
-                    for (int i = 0; i < convos.size(); i++) {
-                        Convo c = convos.get(i);
-                        String preview = c.lastMessage.length() > 40
-                                ? c.lastMessage.substring(0, 40) + "..."
-                                : c.lastMessage;
-                        choices[i] = c.listingTitle + "  —  " + preview;
-                    }
-                    String pick = (String) JOptionPane.showInputDialog(
+                    Convo[] choices = convos.toArray(Convo[]::new);
+                    Convo c = (Convo) JOptionPane.showInputDialog(
                             main.this, "Pick a conversation:", "Inbox",
                             JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
-                    if (pick == null) return;
-                    int idx = java.util.Arrays.asList(choices).indexOf(pick);
-                    Convo c = convos.get(idx);
+                    if (c == null) return;
                     new MessageWindow(main.this, userID, c.listingId,
                             "Conversation " + c.id, c.listingTitle, c.id).setVisible(true);
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(main.this,
-                            "Could not load inbox:\n" + ex.getMessage());
+                            "Could not load inbox:\n" + ApiClient.errorMessage(ex));
                 }
             }
         }.execute();
     }
 
-    private static class Convo {
-        final int id, listingId;
-        final String listingTitle, lastMessage;
-        Convo(int id, int listingId, String listingTitle, String lastMessage) {
-            this.id = id; this.listingId = listingId;
-            this.listingTitle = listingTitle; this.lastMessage = lastMessage;
+    private record Convo(int id, int listingId, String listingTitle, String lastMessage) {
+        @Override public String toString() {
+            String preview = lastMessage.length() > 40 ? lastMessage.substring(0, 40) + "..." : lastMessage;
+            return listingTitle + "  -  " + preview;
         }
     }
 
-    // ---------------- createListing ----------------
-    private void createListing() {
-        JDialog dialog = new JDialog(this, "Create Listing", true);
+    private record Category(int id, String name) {
+        @Override public String toString() {
+            return name;
+        }
+    }
+
+    private enum Condition {
+        NEW("New"), LIKE_NEW("Like new"), USED("Used"), FAIR("Fair");
+
+        private final String label;
+
+        Condition(String label) {
+            this.label = label;
+        }
+
+        @Override public String toString() {
+            return label;
+        }
+
+        String apiValue() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    private void openListingForm(Listing item) {
+        if (loadingCategories) return;
+        loadingCategories = true;
+        createListingButton.setEnabled(false);
+        new SwingWorker<Category[], Void>() {
+            @Override protected Category[] doInBackground() throws Exception {
+                JsonArray result = ApiClient.get("/categories").getAsJsonArray();
+                Category[] categories = new Category[result.size()];
+                for (int i = 0; i < result.size(); i++) {
+                    JsonObject category = result.get(i).getAsJsonObject();
+                    categories[i] = new Category(category.get("id").getAsInt(),
+                            category.get("name").getAsString());
+                }
+                if (categories.length == 0) {
+                    throw new IllegalStateException("No listing categories are available.");
+                }
+                return categories;
+            }
+
+            @Override protected void done() {
+                try {
+                    showListingForm(item, get());
+                } catch (Exception error) {
+                    JOptionPane.showMessageDialog(main.this, ApiClient.errorMessage(error),
+                            "Could not open listing form", JOptionPane.ERROR_MESSAGE);
+                } finally {
+                    loadingCategories = false;
+                    createListingButton.setEnabled(true);
+                }
+            }
+        }.execute();
+    }
+
+    private void showListingForm(Listing item, Category[] categories) {
+        boolean editing = item != null;
+        JDialog dialog = new JDialog(this, editing ? "Edit Listing" : "Create Listing", true);
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         dialog.setSize(450, 450);
         dialog.setLocationRelativeTo(this);
         dialog.setLayout(new BorderLayout(10, 10));
 
         JPanel form = new JPanel(new GridLayout(0, 2, 10, 10));
-        JTextField titleField = new JTextField();
-        JTextArea descriptionArea = new JTextArea(4, 20);
+        JTextField titleField = new JTextField(editing ? item.title : "");
+        JTextArea descriptionArea = new JTextArea(editing ? item.description : "", 4, 20);
         descriptionArea.setLineWrap(true);
         descriptionArea.setWrapStyleWord(true);
-        JTextField priceField = new JTextField();
-        JComboBox<String> categoryBox = new JComboBox<>(new String[]{
-                "Textbooks", "Electronics", "Furniture",
-                "School Supplies", "Clothing", "Housing and Sublets", "Other"});
-        JComboBox<String> conditionBox = new JComboBox<>(new String[]{
-                "New", "Like new", "Used", "Fair"});
+        JTextField priceField = new JTextField(editing
+                ? BigDecimal.valueOf(item.priceCents, 2).toPlainString() : "");
+        JComboBox<Category> categoryBox = new JComboBox<>(categories);
+        JComboBox<Condition> conditionBox = new JComboBox<>(Condition.values());
+        if (editing) {
+            categoryBox.setSelectedIndex(-1);
+            for (Category category : categories) {
+                if (category.id == item.categoryId) {
+                    categoryBox.setSelectedItem(category);
+                    break;
+                }
+            }
+            conditionBox.setSelectedIndex(-1);
+            for (Condition condition : Condition.values()) {
+                if (condition.apiValue().equals(item.condition)) {
+                    conditionBox.setSelectedItem(condition);
+                    break;
+                }
+            }
+        }
 
         form.add(new JLabel("Item Title"));
         form.add(titleField);
-        form.add(new JLabel("Description: "));
-        form.add(descriptionArea);
-        form.add(new JLabel("Price ($): "));
+        form.add(new JLabel("Description:"));
+        form.add(new JScrollPane(descriptionArea));
+        form.add(new JLabel("Price ($):"));
         form.add(priceField);
-        form.add(new JLabel("Category: "));
+        form.add(new JLabel("Category:"));
         form.add(categoryBox);
-        form.add(new JLabel("Condition: "));
+        form.add(new JLabel("Condition:"));
         form.add(conditionBox);
 
-        JButton submitButton = new JButton("Post Listing");
-        submitButton.addActionListener(e -> {
+        JButton submitButton = new JButton(editing ? "Save Changes" : "Post Listing");
+        submitButton.addActionListener(event -> {
             String title = titleField.getText().trim();
-            String description = descriptionArea.getText().trim();
-            String priceText = priceField.getText().trim();
-            if (title.isEmpty() || priceText.isEmpty()) {
-                JOptionPane.showMessageDialog(dialog, "Please enter a title and price");
+            Category category = (Category) categoryBox.getSelectedItem();
+            Condition condition = (Condition) conditionBox.getSelectedItem();
+            if (title.isEmpty() || category == null || condition == null) {
+                JOptionPane.showMessageDialog(dialog, "Enter a title and choose a category and condition.");
                 return;
             }
+
+            BigDecimal price;
             try {
-                double price = Double.parseDouble(priceText);
-                if (price < 0) {
-                    JOptionPane.showMessageDialog(dialog, "Price cannot be negative");
-                    return;
+                price = new BigDecimal(priceField.getText().trim());
+                if (price.signum() < 0 || price.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE, 2)) > 0) {
+                    throw new NumberFormatException();
                 }
-                int categoryID = categoryBox.getSelectedIndex() + 1;
-                String condition = conditionBox.getSelectedItem().toString()
-                        .toLowerCase().replace(" ", "_");
-                postListing(title, description, price, categoryID, condition, dialog);
-            } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(dialog, "Please enter a valid price.");
+                price = price.setScale(2, RoundingMode.UNNECESSARY);
+            } catch (NumberFormatException | ArithmeticException error) {
+                JOptionPane.showMessageDialog(dialog, "Enter a price from $0 to $21,474,836.47 with up to two decimal places.");
+                return;
             }
+
+            JsonObject data = new JsonObject();
+            data.addProperty("title", title);
+            data.addProperty("description", descriptionArea.getText().trim());
+            data.addProperty("price", price);
+            data.addProperty("category_id", category.id);
+            data.addProperty("condition", condition.apiValue());
+
+            submitButton.setEnabled(false);
+            dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+            new SwingWorker<Void, Void>() {
+                @Override protected Void doInBackground() throws Exception {
+                    ApiClient.request(editing ? "PUT" : "POST",
+                            editing ? "/listings/" + item.id : "/listings", data, editing ? 200 : 201);
+                    return null;
+                }
+
+                @Override protected void done() {
+                    try {
+                        get();
+                        JOptionPane.showMessageDialog(dialog,
+                                editing ? "Listing updated successfully." : "Listing posted successfully.");
+                        dialog.dispose();
+                        loadListings();
+                    } catch (Exception error) {
+                        JOptionPane.showMessageDialog(dialog, ApiClient.errorMessage(error),
+                                "Could not save listing", JOptionPane.ERROR_MESSAGE);
+                    } finally {
+                        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+                        submitButton.setEnabled(true);
+                    }
+                }
+            }.execute();
         });
 
         dialog.add(form, BorderLayout.CENTER);
@@ -339,169 +399,35 @@ public class main extends JFrame {
         dialog.setVisible(true);
     }
 
-    private void postListing(String title, String description, double price,
-                             int categoryID, String condition, JDialog dialog) {
-        try {
-            Gson gson = new Gson();
-            JsonObject data = new JsonObject();
-            data.addProperty("title", title);
-            data.addProperty("description", description);
-            data.addProperty("price", price);
-            data.addProperty("category_id", categoryID);
-            data.addProperty("condition", condition);
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("https://lakehead-students-shop.onrender.com/api/listings"))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(data)))
-                    .build();
-            HttpResponse<String> response = ApiClient.client.send(request,
-                    HttpResponse.BodyHandlers.ofString());
-
-            if (response.statusCode() == 201) {
-                JOptionPane.showMessageDialog(dialog, "Listing created successfully!");
-                dialog.dispose();
-                loadListings();
-            } else {
-                JOptionPane.showMessageDialog(dialog,
-                        "Could not create listing:\n" + response.body());
-            }
-        } catch (Exception ex) {
-            ex.printStackTrace();
-            JOptionPane.showMessageDialog(dialog,
-                    "Could not connect to the marketplace server.");
-        }
-    }
-
-    // ---------------- editListing ----------------
-    private void editListing(Listing item) {
-        JDialog dialog = new JDialog(this, "Edit Listing", true);
-        dialog.setSize(450, 450);
-        dialog.setLocationRelativeTo(this);
-        dialog.setLayout(new BorderLayout(10, 10));
-
-        JPanel form = new JPanel(new GridLayout(0, 2, 10, 10));
-        JTextField titleField = new JTextField(item.title);
-        JTextArea descriptionArea = new JTextArea(item.description, 4, 20);
-        descriptionArea.setLineWrap(true);
-        descriptionArea.setWrapStyleWord(true);
-        JTextField priceField = new JTextField(
-                String.format("%.2f", item.priceCents / 100.0));
-
-        String[] categories = {"Textbooks", "Electronics", "Furniture",
-                "School Supplies", "Clothing", "Housing & Sublets", "Other"};
-        JComboBox<String> categoryBox = new JComboBox<>(categories);
-        categoryBox.setSelectedItem(item.category);
-
-        String[] conditions = {"New", "Like New", "Used", "Fair"};
-        JComboBox<String> conditionBox = new JComboBox<>(conditions);
-        conditionBox.setSelectedItem(item.condition.replace('_', ' ')
-                .substring(0, 1).toUpperCase()
-                + item.condition.replace('_', ' ').substring(1));
-
-        form.add(new JLabel("Title:"));
-        form.add(titleField);
-        form.add(new JLabel("Description:"));
-        form.add(new JScrollPane(descriptionArea));
-        form.add(new JLabel("Price:"));
-        form.add(priceField);
-        form.add(new JLabel("Category:"));
-        form.add(categoryBox);
-        form.add(new JLabel("Condition:"));
-        form.add(conditionBox);
-
-        JButton saveButton = new JButton("Save Changes");
-        saveButton.addActionListener(e -> {
-            String title = titleField.getText().trim();
-            String description = descriptionArea.getText().trim();
-            if (title.isEmpty() || priceField.getText().trim().isEmpty()) {
-                JOptionPane.showMessageDialog(dialog, "Please enter a title and price.");
-                return;
-            }
-            try {
-                double price = Double.parseDouble(priceField.getText());
-                if (price < 0) {
-                    JOptionPane.showMessageDialog(dialog, "Price cannot be negative.");
-                    return;
-                }
-                int categoryID = categoryBox.getSelectedIndex() + 1;
-                String condition = conditionBox.getSelectedItem().toString()
-                        .toLowerCase().replace(" ", "_");
-                updateListing(item.id, title, description, price,
-                        categoryID, condition, dialog);
-            } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(dialog, "Please enter a valid price.");
-            }
-        });
-
-        dialog.add(form, BorderLayout.CENTER);
-        dialog.add(saveButton, BorderLayout.SOUTH);
-        dialog.setVisible(true);
-    }
-
-    private void updateListing(int listingID, String title, String description,
-                               double price, int categoryID, String condition,
-                               JDialog dialog) {
-        try {
-            Gson gson = new Gson();
-            JsonObject data = new JsonObject();
-            data.addProperty("title", title);
-            data.addProperty("description", description);
-            data.addProperty("price", price);
-            data.addProperty("category_id", categoryID);
-            data.addProperty("condition", condition);
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("https://lakehead-students-shop.onrender.com/api/listings/" + listingID))
-                    .header("Content-Type", "application/json")
-                    .PUT(HttpRequest.BodyPublishers.ofString(gson.toJson(data)))
-                    .build();
-            HttpResponse<String> response = ApiClient.client.send(request,
-                    HttpResponse.BodyHandlers.ofString());
-
-            if (response.statusCode() == 200) {
-                JOptionPane.showMessageDialog(dialog, "Listing updated successfully!");
-                dialog.dispose();
-                loadListings();
-            } else {
-                JOptionPane.showMessageDialog(dialog,
-                        "Could not update listing:\n" + response.body());
-            }
-        } catch (Exception ex) {
-            ex.printStackTrace();
-            JOptionPane.showMessageDialog(dialog,
-                    "Could not connect to the marketplace server.");
-        }
-    }
-
-    // ---------------- deleteListing ----------------
     private void deleteListing(int listingID) {
+        if (deletingListing) return;
         int confirm = JOptionPane.showConfirmDialog(this,
                 "Are you sure you want to delete this listing?",
                 "Confirm Deletion", JOptionPane.YES_NO_OPTION);
         if (confirm != JOptionPane.YES_OPTION) return;
-        try {
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("https://lakehead-students-shop.onrender.com/api/listings/" + listingID))
-                    .DELETE().build();
-            HttpResponse<String> response = ApiClient.client.send(request,
-                    HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() == 200) {
-                JOptionPane.showMessageDialog(this, "Listing deleted successfully");
-                loadListings();
-            } else {
-                JOptionPane.showMessageDialog(this, "Could not delete listing");
+        deletingListing = true;
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws Exception {
+                ApiClient.request("DELETE", "/listings/" + listingID, null, 200);
+                return null;
             }
-        } catch (Exception ex) {
-            ex.printStackTrace();
-            JOptionPane.showMessageDialog(this,
-                    "Could not connect to the marketplace server");
-        }
+
+            @Override protected void done() {
+                try {
+                    get();
+                    JOptionPane.showMessageDialog(main.this, "Listing deleted successfully.");
+                    loadListings();
+                } catch (Exception error) {
+                    JOptionPane.showMessageDialog(main.this, ApiClient.errorMessage(error),
+                            "Could not delete listing", JOptionPane.ERROR_MESSAGE);
+                } finally {
+                    deletingListing = false;
+                }
+            }
+        }.execute();
     }
 
-    // ---------------- JSON parsing ----------------
-    private static List<Listing> parseListings(String json) {
-        JsonElement result = JsonParser.parseString(json);
+    private static List<Listing> parseListings(JsonElement result) {
         if (!result.isJsonArray()) {
             throw new IllegalArgumentException("Expected a JSON list from the server");
         }
@@ -514,7 +440,8 @@ public class main extends JFrame {
             }
             JsonObject fields = element.getAsJsonObject();
             if (!hasValue(fields, "id") || !hasValue(fields, "seller_id")
-                    || !hasValue(fields, "title") || !hasValue(fields, "price_cents")) {
+                    || !hasValue(fields, "title") || !hasValue(fields, "price_cents")
+                    || !hasValue(fields, "category_id")) {
                 throw new IllegalArgumentException("Missing listing fields");
             }
             listings.add(new Listing(
@@ -522,6 +449,7 @@ public class main extends JFrame {
                     fields.get("seller_id").getAsInt(),
                     fields.get("title").getAsString(),
                     fields.get("price_cents").getAsInt(),
+                    fields.get("category_id").getAsInt(),
                     getString(fields, "category_name"),
                     getString(fields, "condition"),
                     getString(fields, "seller_name"),
@@ -542,6 +470,7 @@ public class main extends JFrame {
     private static class Listing {
         final int id;
         final int sellerID;
+        final int categoryId;
         final String title;
         final String category;
         final String condition;
@@ -549,12 +478,13 @@ public class main extends JFrame {
         final String description;
         final int priceCents;
 
-        Listing(int id, int sellerID, String title, int priceCents,
+        Listing(int id, int sellerID, String title, int priceCents, int categoryId,
                 String category, String condition, String seller, String description) {
             this.id = id;
             this.sellerID = sellerID;
             this.title = title;
             this.priceCents = priceCents;
+            this.categoryId = categoryId;
             this.category = category;
             this.condition = condition;
             this.seller = seller;
@@ -568,10 +498,13 @@ public class main extends JFrame {
     UIManager.put("Component.focusedBorderColor", new Color(0x2457A7));
     UIManager.put("Button.default.background", new Color(0x2457A7));
     UIManager.put("Button.default.foreground", Color.WHITE);
+    UIManager.put("Button.default.focusedBackground", new Color(0x2457A7));
+    UIManager.put("Button.default.focusedForeground", Color.WHITE);
     UIManager.put("Button.default.hoverBackground", new Color(0x1D488D));
     UIManager.put("Button.default.pressedBackground", new Color(0x173C77));
     UIManager.put("Button.background", new Color(0xFFE08A));
     UIManager.put("Button.foreground", new Color(0x173C77));
+    UIManager.put("Button.focusedBackground", new Color(0xFFE08A));
     UIManager.put("Button.hoverBackground", new Color(0xFFD263));
     UIManager.put("Button.pressedBackground", new Color(0xF4BE3D));
     UIManager.put("Table.selectionBackground", new Color(0x2457A7));

@@ -128,8 +128,7 @@ public class SignUpScreen extends JFrame{
                     new main(id).setVisible(true);
                     dispose();
                 } catch (Exception ex) {
-                    Throwable cause = ex.getCause() == null ? ex : ex.getCause();
-                    messageLabel.setText(cause instanceof IllegalStateException ? cause.getMessage() : "Could not connect to server.");
+                    messageLabel.setText(ApiClient.errorMessage(ex));
                     messageLabel.setForeground(Color.RED);
                 }
             }
