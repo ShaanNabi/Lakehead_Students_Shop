@@ -23,9 +23,9 @@ import java.util.Locale;
 public class main extends JFrame {
 
     private static final String API_URL =
-            "http://127.0.0.1:5000/api/listings";
+            "https://lakehead-students-shop.onrender.com/api/listings";
     private static final String API_BASE =
-            "http://127.0.0.1:5000/api";
+            "https://lakehead-students-shop.onrender.com/api";
 
     private final JTextField searchField = new JTextField(22);
     private final JButton searchButton = new JButton("Search");
@@ -351,7 +351,7 @@ public class main extends JFrame {
             data.addProperty("condition", condition);
 
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("http://127.0.0.1:5000/api/listings"))
+                    .uri(URI.create("https://lakehead-students-shop.onrender.com/api/listings"))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(data)))
                     .build();
@@ -452,7 +452,7 @@ public class main extends JFrame {
             data.addProperty("condition", condition);
 
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("http://127.0.0.1:5000/api/listings/" + listingID))
+                    .uri(URI.create("https://lakehead-students-shop.onrender.com/api/listings/" + listingID))
                     .header("Content-Type", "application/json")
                     .PUT(HttpRequest.BodyPublishers.ofString(gson.toJson(data)))
                     .build();
@@ -482,7 +482,7 @@ public class main extends JFrame {
         if (confirm != JOptionPane.YES_OPTION) return;
         try {
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("http://127.0.0.1:5000/api/listings/" + listingID))
+                    .uri(URI.create("https://lakehead-students-shop.onrender.com/api/listings/" + listingID))
                     .DELETE().build();
             HttpResponse<String> response = ApiClient.client.send(request,
                     HttpResponse.BodyHandlers.ofString());
@@ -560,7 +560,8 @@ public class main extends JFrame {
             this.seller = seller;
             this.description = description;
         }
-    }public static void main(String[] args) {
+    }
+    public static void main(String[] args) {
     FlatLightLaf.setup();
     UIManager.put("Component.accentColor", new Color(0x2457A7));
     UIManager.put("Component.focusColor", new Color(0x2457A7));

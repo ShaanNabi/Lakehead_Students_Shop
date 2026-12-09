@@ -21,7 +21,7 @@ public class ApiClient {
     private static int authenticate(String route, JsonObject data) throws Exception {
         cookieManager.getCookieStore().removeAll();
         HttpRequest request = HttpRequest.newBuilder(
-                URI.create("http://127.0.0.1:5000/api/" + route))
+                URI.create("https://lakehead-students-shop.onrender.com/api/" + route))
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(data.toString()))
